@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swing Hoops VR</title>
+<style>body{margin:0;overflow:hidden;font:600 18px system-ui;background:#14213d;color:#fff}
+#u{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#14213d;text-align:center;padding:16px}
+h1{font-size:48px;margin:0;color:#ff6b1a}progress{width:240px}
+button{font:inherit;padding:14px 30px;border:0;border-radius:30px;background:#ff6b1a;color:#14213d}</style>
+</head><body>
+<div id="u"><h1>Swing Hoops</h1><progress id="bar" max="100" value="20"></progress>
+<p id="s">Loading the court</p><button id="v" disabled>Enter VR</button></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+<script>
+const T=THREE,V=()=>new T.Vector3(),$=id=>document.getElementById(id);
+const scene=new T.Scene();scene.background=new T.Color(0x87c5ff);
+const cam=new T.PerspectiveCamera(75,innerWidth/innerHeight,.05,100),rig=new T.Group();
+cam.position.set(0,1.6,0);rig.position.set(0,0,-7);rig.add(cam);
+scene.add(rig,new T.HemisphereLight(0xffffff,0x556644,1.1));
+const r=new T.WebGLRenderer({antialias:true});r.setSize(innerWidth,innerHeight);r.xr.enabled=true;document.body.prepend(r.domElement);
+function mesh(geo,col,x,y,z){const m=new T.Mesh(geo,new T.MeshLambertMaterial({color:col}));m.position.set(x,y,z);scene.add(m);return m}
+function sign(w,h,x,y,z){const c=document.createElement('canvas');c.width=512;c.height=Math.round(512*h/w);
+const tex=new T.CanvasTexture(c),p=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:tex,side:2}));
+p.position.set(x,y,z);scene.add(p);
+p.paint=(a,b,bg)=>{const g=c.getContext('2d');g.fillStyle=bg;g.fillRect(0,0,c.width,c.height);g.fillStyle='#14213d';g.textAlign='center';g.font='bold 52px sans-serif';g.fillText(a,256,c.height*.4);g.font='40px sans-serif';g.fillText(b,256,c.height*.78);tex.needsUpdate=true};return p}
+mesh(new T.BoxGeometry(15.24,.1,28.65),0xc98a4b,0,-.05,0);
+for(const x of[-7.7,7.7])mesh(new T.BoxGeometry(.2,1,28.65),0x2b4a8b,x,.5,0);
+const HZ=-12.73,H=new T.Vector3(0,3.05,HZ),RIM=.2286,BR=.12;
+mesh(new T.BoxGeometry(1.83,1.07,.05),0xeeeeff,0,3.43,HZ-.4);
+mesh(new T.BoxGeometry(.15,3,.15),0x555555,0,1.5,HZ-.7);
+const rim=mesh(new T.TorusGeometry(RIM,.015,8,32),0xe03a2a,0,3.05,HZ);rim.rotation.x=Math.PI/2;
+const arc=mesh(new T.TorusGeometry(7.24,.025,4,64,Math.PI),0xffffff,0,.01,HZ);arc.rotation.x=Math.PI/2;
+const ball=mesh(new T.SphereGeometry(BR,24,16),0xff6b1a,0,1,-7.6),vel=V(),body=V();
+let save={coins:0,own:[],on:[]};
+try{save=JSON.parse(localStorage.getItem('hoops'))||save}catch(e){}
+function keep(){try{localStorage.setItem('hoops',JSON.stringify(save))}catch(e){}}
+const shop=[['Rainbow ball',3],['Low gravity',6],['Giant hoop',10],['Auto swish',20]];
+const has=i=>!!save.on[i];
+const board=sign(3,1,0,4.8,HZ-.4);
+const say=t=>board.paint(t,'Coins: '+save.coins,'#ffffff');
+const panels=shop.map((m,i)=>{const p=sign(.6,.24,-1.3,1.7-i*.28,-7.8);p.rotation.y=Math.PI/4;return p});
+function paintShop(){panels.forEach((p,i)=>p.paint(shop[i][0],save.own[i]?(has(i)?'ON':'OFF'):'Buy: '+shop[i][1]+' coins',has(i)?'#ff6b1a':'#ffffff'))}
+paintShop();say('Dunk it!');
+function use(i){if(!save.own[i]){if(save.coins<shop[i][1])return say('Need more coins');save.coins-=shop[i][1];save.own[i]=true}save.on[i]=!save.on[i];keep();paintShop();say(shop[i][0])}
+let held=null,free=false,scored=true,legs=false,side=0,idle=0,far=false,auto=false;
+function home(){free=false;held=null;legs=false;side=0;vel.set(0,0,0);
+const f=V().set(0,0,-.7).applyQuaternion(cam.quaternion);
+ball.position.set(rig.position.x+cam.position.x+f.x,1,rig.position.z+cam.position.z+f.z)}
+function score(dunk){scored=true;let n=Math.hypot(ball.position.x,0)>=0&&far?3:2,t=far?'Three!':'Bucket!';
+if(dunk){n=5;t='DUNK!'}if(legs){n+=2;t+=' Through the legs!'}if(auto){n=1;t='Auto swish'}
+save.coins+=n;keep();say(t+' +'+n)}
+function launch(v){vel.copy(v);free=true;scored=false;idle=0;
+far=Math.hypot(ball.position.x,ball.position.z-HZ)>7.24;auto=has(3);
+if(auto){const t=1.3,g=has(1)?-4:-9.81;vel.copy(H).sub(ball.position).divideScalar(t);vel.y-=g*t/2}}
+const hands=[0,1].map(i=>{const c=r.xr.getController(i);rig.add(c);
+const m=mesh(new T.SphereGeometry(.09),0x8a5a2e,0,-1,0);
+const h={c,m,last:V(),world:V(),v:V(),local:V(),touch:false};
+const down=()=>{if(!r.xr.isPresenting)return;
+const k=panels.findIndex(p=>p.position.distanceTo(h.world)<.3);if(k>=0)return use(k);
+if(ball.position.distanceTo(h.world)<.45){if(!free&&!held){legs=false;side=0}held=h;free=false;scored=false}};
+const up=()=>{if(held===h){held=null;launch(h.v.clone().multiplyScalar(1.15))}};
+c.addEventListener('selectstart',down);c.addEventListener('squeezestart',down);
+c.addEventListener('selectend',up);c.addEventListener('squeezeend',up);return h});
+function move(dt){const head=cam.position,push=V();let n=0,lift=0;
+for(const h of hands){h.local.copy(h.c.position).sub(head).multiplyScalar(1.5).add(head);
+const y=rig.position.y+h.local.y,touch=held!==h&&y<.09;
+if(touch){if(h.touch){push.add(h.last).sub(h.local);n++}lift=Math.max(lift,.09-y)}
+h.touch=touch;h.last.copy(h.local)}
+if(n){push.divideScalar(n);rig.position.add(push);body.copy(push).divideScalar(dt).clampLength(0,6.5)}
+else{body.y-=(has(1)?4:9.81)*dt;rig.position.addScaledVector(body,dt)}
+rig.position.y+=lift;
+if(rig.position.y<=0){rig.position.y=0;body.y=Math.max(0,body.y);body.multiplyScalar(Math.max(0,1-6*dt))}
+rig.position.x=T.MathUtils.clamp(rig.position.x,-7,7);rig.position.z=T.MathUtils.clamp(rig.position.z,-14,14);
+for(const h of hands){const w=h.local.clone().add(rig.position);
+if(h.world.lengthSq())h.v.lerp(w.clone().sub(h.world).divideScalar(dt),.4);h.world.copy(w);h.m.position.copy(w)}}
+function legCheck(){const head=cam.position,p=ball.position.clone().sub(rig.position);
+const f=V().set(0,0,-1).applyQuaternion(cam.quaternion);f.y=0;f.normalize();
+const d=p.clone().sub(head);d.y=0;
+if(p.y<head.y*.55&&d.length()<.45){const s=Math.sign(d.dot(f));if(side&&s&&s!==side&&!legs){legs=true;say('Through the legs!')}side=s||side}else side=0}
+function physics(dt){const w=has(2)?RIM*2.5:RIM,p=ball.position,py=p.y;
+vel.y-=(has(1)?4:9.81)*dt;p.addScaledVector(vel,dt);
+if(!auto){const d=V().set(p.x,0,p.z-HZ);
+if(d.lengthSq()){const near=d.setLength(w).add(H),n=p.clone().sub(near),len=n.length();
+if(len<BR+.015){n.divideScalar(len||1);p.copy(near).addScaledVector(n,BR+.015);const s=vel.dot(n);if(s<0)vel.addScaledVector(n,-1.6*s)}}
+if(p.z<HZ-.375+BR&&p.z>HZ-.6&&Math.abs(p.x)<.915&&p.y>2.9&&p.y<3.97){p.z=HZ-.375+BR;vel.z=Math.abs(vel.z)*.7}}
+if(!scored&&py>=3.05&&p.y<3.05&&Math.hypot(p.x,p.z-HZ)<w){score(false);vel.x*=.1;vel.z*=.1}
+if(p.y<BR){p.y=BR;vel.y=Math.abs(vel.y)*.75;vel.x*=.85;vel.z*=.85;auto=false}
+if(Math.abs(p.x)>7.5){p.x=Math.sign(p.x)*7.5;vel.x*=-.7}
+if(Math.abs(p.z)>14.2){p.z=Math.sign(p.z)*14.2;vel.z*=-.7}}
+const clock=new T.Clock();
+r.setAnimationLoop(()=>{const dt=Math.max(.001,Math.min(clock.getDelta(),.05));
+if(r.xr.isPresenting)move(dt);
+const s=has(2)?2.5:1;rim.scale.set(s,s,1);
+ball.material.color.set(0xff6b1a);if(has(0))ball.material.color.setHSL(performance.now()/2000%1,.9,.55);
+if(held){const py=ball.position.y;ball.position.copy(held.world);
+if(!scored&&py>=3.05&&ball.position.y<3.05&&Math.hypot(ball.position.x,ball.position.z-HZ)<(has(2)?.57:.3)){auto=false;score(true);held=null;free=true;idle=0;vel.set(0,-3,0)}}
+else if(free){for(let i=0;i<8;i++)physics(dt/8);idle+=dt;if(idle>7)home()}
+if(held||free)legCheck();
+r.render(scene,cam)});
+$('bar').value=100;
+async function ready(){const ok=navigator.xr&&await navigator.xr.isSessionSupported('immersive-vr').catch(()=>false);
+$('v').disabled=!ok;$('s').textContent=ok?'Ready. Push the floor with your hands to move.':'No VR found here. Open this page in your headset browser.'}
+ready();
+$('v').onclick=async()=>{try{const x=await navigator.xr.requestSession('immersive-vr',{requiredFeatures:['local-floor']});
+cam.position.set(0,0,0);await r.xr.setSession(x);$('u').style.display='none';
+x.addEventListener('end',()=>{$('u').style.display='flex';cam.position.set(0,1.6,0)})}catch(e){$('s').textContent='VR did not start. Try again.'}};
+</script></body></html>
